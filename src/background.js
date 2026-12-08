@@ -325,7 +325,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // (раніше вона могла лишитись у _pendingTabs і не перезавантажитись)
     if (sender.tab) _pendingTabs.delete(sender.tab.id);
     chrome.storage.local.set({ verifiedAt: 0 });
-    ensureSession(null, true).then(r => sendResponse({ ok: r.ok })).catch(() => sendResponse({ ok: false }));
+    ensureSession(null, true).then(sendResponse).catch(() => sendResponse({ ok: false }));
     return true;
   }
   if (msg?.type === "ENSURE_SESSION") {

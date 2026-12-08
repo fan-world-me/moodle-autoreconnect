@@ -311,39 +311,30 @@
     const c = await getStoredCreds();
     if (!c.user || !c.pass) return;
     const onLogin = location.pathname.startsWith("/login/index.php");
-
-    if (onLogin) {
-      // даємо основному content.js шанс зробити сабміт форми; якщо через 2.5с
-      // все ще на сторінці логіну без помилки — робимо вхід самі
-      setTimeout(async () => {
-        if (!location.pathname.startsWith("/login/index.php")) return; // вже пішло
-        if (document.querySelector("#loginerrormessage, .loginerrors, .alert-danger")) {
-          // попередня спроба впала — не зациклюємось, кажемо юзеру
-          showStatus("Авто-вхід не вдався. Перевірте логін/пароль (кнопка \u2699).", true);
-          return;
-        }
-        const res = await fetchLogin(c.user, c.pass);
-        if (res.ok) { try { location.reload(); } catch (_) {} }
-        else { showStatus("Авто-вхід не вдався: " + res.err, true); }
-      }, 2500);
-    } else {
-      // на звичайній сторінці: вхід через background, щоб не було двох спроб одночасно
-      setTimeout(async () => {
-        if (isLoggedInNow()) return;
-        let res = null;
-        try { res = await chrome.runtime.sendMessage({ type: "ENSURE_SESSION", force: true }); } catch (_) {}
-        if (!res) res = await fetchLogin(c.user, c.pass); // background не прокинувся
-        if (!res.ok) {
-          showStatus("Сесію скинуто. Не вдалось увійти: " + (res.err || res.reason), true);
-          return;
-        }
-        // захист від нескінченного перезавантаження
-        const last = Number(sessionStorage.getItem("__mar_ff_reload") || 0);
-        if (Date.now() - last < 60000) return;
-        sessionStorage.setItem("__mar_ff_reload", String(Date.now()));
-        location.reload();
-      }, 1200);
+    if (onLogin && document.querySelector("#loginerrormessage, .loginerrors, .alert-danger")) {
+      showStatus("Авто-вхід не вдався. Перевірте логін/пароль (кнопка \u2699).", true);
+      return;
     }
+
+    // вхід завжди через background; сам fetch тільки якщо background не відповів
+    setTimeout(async () => {
+      if (!onLogin && isLoggedInNow()) return;
+      const { manualLogout, enabled } = await chrome.storage.local.get(["manualLogout", "enabled"]);
+      if (manualLogout || enabled === false) return;
+      let res = null;
+      try { res = await chrome.runtime.sendMessage({ type: "ENSURE_SESSION", force: true }); } catch (_) {}
+      if (!res) res = await fetchLogin(c.user, c.pass);
+      if (!res.ok) {
+        showStatus("Сесію скинуто. Не вдалось увійти: " + (res.err || res.reason), true);
+        return;
+      }
+      // захист від нескінченного перезавантаження
+      const last = Number(sessionStorage.getItem("__mar_ff_reload") || 0);
+      if (Date.now() - last < 60000) return;
+      sessionStorage.setItem("__mar_ff_reload", String(Date.now()));
+      if (onLogin) location.replace(location.origin + "/my/");
+      else location.reload();
+    }, onLogin ? 2500 : 1200);
   }
 
   // ── init ─────────────────────────────────────────────────────
