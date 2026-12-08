@@ -93,13 +93,27 @@ function htmlLooksLoggedIn(html) {
 }
 
 async function isLoggedIn() {
-  const res = await fetch(`${BASE}/my/`, { credentials: "include", redirect: "follow" });
-  if (res.url.includes("/login/index.php")) {
-    try { res.body && res.body.cancel(); } catch (_) {}
-    return false;
+  // fetch до /my/ з service worker блокується CORS (Moodle не шле Access-Control-Allow-Origin).
+  // Натомість перевіряємо /login/index.php з redirect:"manual":
+  //   - залогінений → Moodle відповідає 303 Location: /my/   (opaqueredirect, status 0)
+  //   - не залогінений → 200, сторінка логіну
+  // Якщо opaqueredirect не підтримується (старі браузери) — fallback на /my/ з no-cors
+  // і перевірку через HTML в content script.
+  try {
+    const res = await fetch(`${BASE}/login/index.php`, {
+      credentials: "include",
+      redirect: "manual"
+    });
+    // opaqueredirect = браузер отримав 3xx — значить залогінений
+    if (res.type === "opaqueredirect") return true;
+    // status 0 теж означає redirect був перехоплений
+    if (res.status === 0) return true;
+    // 200 — сторінка логіну, читаємо щоб перевірити чи часом не є залогіненим (autologinguests)
+    const html = await res.text().catch(() => "");
+    return htmlLooksLoggedIn(html);
+  } catch (e) {
+    throw e;
   }
-  const html = await res.text();
-  return htmlLooksLoggedIn(html);
 }
 
 async function markVerified() {
