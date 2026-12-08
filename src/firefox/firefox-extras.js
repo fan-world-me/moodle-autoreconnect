@@ -42,9 +42,17 @@
   }
 
   // ── вхід через fetch прямо зі сторінки (не через background) ──
+  async function hasSession() {
+    try {
+      const r = await fetch("https://moodle.econom.zp.ua/my/", { credentials: "include", cache: "no-store" });
+      return r.ok && (await r.text()).includes("login/logout.php");
+    } catch (_) { return false; }
+  }
+
   // Повертає { ok:boolean, err?:string }
   async function fetchLogin(user, pass) {
     try {
+      if (await hasSession()) return { ok: true };
       const r1 = await fetch(LOGIN_URL, { credentials: "include", redirect: "follow" });
       const html = await r1.text();
       const token = (html.match(/name="logintoken" value="([^"]+)"/) || [])[1] || "";
@@ -59,7 +67,8 @@
       });
 
       // Успіх = після редіректу не повернулись на сторінку логіну
-      if (r2.url && !r2.url.includes("/login/index.php")) return { ok: true };
+      if (r2.ok && r2.url && !r2.url.includes("/login/index.php")) return { ok: true };
+      if (await hasSession()) return { ok: true };
 
       // Не вийшло — витягуємо текст помилки з відповіді
       const t = await r2.text().catch(() => "");
@@ -78,7 +87,8 @@
   function isLoggedInNow() {
     // на сторінці логіну точно не залогінені
     if (location.pathname.startsWith("/login/")) return false;
-    return !!document.querySelector(".usermenu, [data-region='user-menu']");
+    if (document.querySelector('a[href*="/login/logout.php"]')) return true;
+    return !document.querySelector('a[href*="/login/index.php"]');
   }
 
   // ── стилі ────────────────────────────────────────────────────
@@ -317,12 +327,21 @@
         else { showStatus("Авто-вхід не вдався: " + res.err, true); }
       }, 2500);
     } else {
-      // на звичайній сторінці: якщо викинуло з сесії — логінимось одразу
+      // на звичайній сторінці: вхід через background, щоб не було двох спроб одночасно
       setTimeout(async () => {
-        if (isLoggedInNow()) return; // у сесії — нічого не робимо
-        const res = await fetchLogin(c.user, c.pass);
-        if (res.ok) { try { location.reload(); } catch (_) {} }
-        else { showStatus("Сесію скинуто. Не вдалось увійти: " + res.err, true); }
+        if (isLoggedInNow()) return;
+        let res = null;
+        try { res = await chrome.runtime.sendMessage({ type: "ENSURE_SESSION", force: true }); } catch (_) {}
+        if (!res) res = await fetchLogin(c.user, c.pass); // background не прокинувся
+        if (!res.ok) {
+          showStatus("Сесію скинуто. Не вдалось увійти: " + (res.err || res.reason), true);
+          return;
+        }
+        // захист від нескінченного перезавантаження
+        const last = Number(sessionStorage.getItem("__mar_ff_reload") || 0);
+        if (Date.now() - last < 60000) return;
+        sessionStorage.setItem("__mar_ff_reload", String(Date.now()));
+        location.reload();
       }, 1200);
     }
   }
