@@ -94,34 +94,38 @@
     }, { capture: true });
   }
 
-  // ── сторінка логіну: автозаповнення і submit ──────────────────
+  function sendAsync(msg) {
+    return new Promise(resolve => {
+      try { chrome.runtime.sendMessage(msg, r => { void chrome.runtime.lastError; resolve(r || null); }); }
+      catch (_) { resolve(null); }
+    });
+  }
+
+  function navGuard() {
+    try {
+      const k = "__mar_nav2", now = Date.now();
+      const arr = JSON.parse(sessionStorage.getItem(k) || "[]").filter(t => now - t < 60000);
+      if (arr.length >= 3) return false;
+      arr.push(now);
+      sessionStorage.setItem(k, JSON.stringify(arr));
+    } catch (_) {}
+    return true;
+  }
+
+  // ── сторінка логіну ───────────────────────────────────────────
+  // Раніше тут був власний submit форми — він ішов паралельно з логіном із background
+  // і ламав сесію. Тепер вхід один: через background. Якщо gate увімкнений — це робить early.js.
   async function handleLoginPageIfNeeded() {
-    const onLoginPage = location.pathname.startsWith("/login/index.php");
-    const loginForm   = document.querySelector("form#login");
-    if (!onLoginPage || !loginForm) return;
-
-    const [sync, local] = await Promise.all([
-      chrome.storage.sync.get(["user", "pass"]),
-      chrome.storage.local.get(["manualLogout"])
-    ]);
-    const { user, pass } = sync;
-    const { manualLogout } = local;
-    if (!user || !pass || manualLogout) return;
+    if (!location.pathname.startsWith("/login/index.php")) return;
+    const cfg = await chrome.storage.local.get(["gate", "manualLogout"]);
+    if (cfg.gate !== false || cfg.manualLogout) return;
     if (document.querySelector("#loginerrormessage, .loginerrors, .alert-danger")) return;
-
-    const now = Date.now();
-    const d   = await chrome.storage.local.get(["tries"]);
-    let tries = (d.tries || []).filter(t => now - t < 120000);
-    if (tries.length >= 3) return;
-    tries.push(now);
-    await chrome.storage.local.set({ tries });
-
-    const u = document.querySelector("#username");
-    const p = document.querySelector("#password");
-    if (!u || !p) return;
-    u.value = user;
-    p.value = pass;
-    loginForm.submit();
+    const r = await sendAsync({ type: "ENSURE_SESSION", force: true });
+    if (!r || !r.ok || !navGuard()) return;
+    let target = "";
+    try { target = new URL(location.href).searchParams.get("wantsurl") || ""; } catch (_) {}
+    try { if (new URL(target, location.origin).origin !== location.origin) target = ""; } catch (_) { target = ""; }
+    location.replace(target || r.url || (location.origin + "/my/"));
   }
 
   // ── детект розлогіна на звичайній сторінці ───────────────────
@@ -133,9 +137,20 @@
     return !document.querySelector(".usermenu, [data-region='user-menu']");
   }
 
-  function checkSessionAndReact() {
+  async function checkSessionAndReact() {
     if (location.pathname.startsWith("/login/")) return;
-    if (looksLoggedOut()) safeSend({ type: "NO_SESSION_DETECTED" });
+    const cfg = await chrome.storage.local.get(["manualLogout", "gate", "autoReload"]);
+    if (!looksLoggedOut()) {
+      // юзер залогінився сам — знімаємо прапорець ручного виходу
+      if (cfg.manualLogout) safeSend({ type: "RESET_MANUAL_LOGOUT" });
+      return;
+    }
+    if (cfg.manualLogout) return;     // вийшов вручну — не чіпаємо
+    if (cfg.gate !== false) return;   // гостьову сторінку вже обробляє early.js
+    const r = await sendAsync({ type: "NO_SESSION_DETECTED" });
+    if (r && r.ok && r.relogged && navGuard()) {
+      if (cfg.autoReload !== false) location.reload(); else showManualReloadToast();
+    }
   }
 
   // ── overlay «автоматичний вхід…» ─────────────────────────────
@@ -170,11 +185,12 @@
     t.id = "__mar_toast";
     t.innerHTML = `
       <span>🔄 Сесія оновлена</span>
-      <button class="__mar_toast_btn" onclick="location.reload()">Оновити</button>
+      <button class="__mar_toast_btn" id="__mar_toast_reload">Оновити</button>
       <button class="__mar_toast_close" id="__mar_toast_x">✕</button>
     `;
     document.body.appendChild(t);
-    document.getElementById("__mar_toast_x").onclick = () => t.remove();
+    document.getElementById("__mar_toast_reload").addEventListener("click", () => location.reload());
+    document.getElementById("__mar_toast_x").addEventListener("click", () => t.remove());
     setTimeout(() => t.remove(), 12000);
   }
 

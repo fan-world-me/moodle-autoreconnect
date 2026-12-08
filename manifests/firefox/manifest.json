@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Moodle Auto Relogin",
-  "version": "1.6",
+  "version": "1.7",
   "description": "Держить сесію на moodle.econom.zp.ua живою і автоматично логіниться, якщо сесія протухла",
   "permissions": [
     "storage",

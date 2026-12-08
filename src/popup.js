@@ -1,5 +1,9 @@
 const $ = id => document.getElementById(id);
 
+// storage.sync може бути недоступний (Firefox Android) — не даємо йому ламати popup
+const syncGet = async () => { try { return (await chrome.storage.sync.get(["user", "pass"])) || {}; } catch (_) { return {}; } };
+const syncSet = async o => { try { await chrome.storage.sync.set(o); } catch (_) {} };
+
 const EXT_QUAZ = 'mcmcmdaeegfgjnmfpmadlhkebkabgomb';
 const EXT_VSG  = 'hmenegnhakdjkeaklnndapfbphecimai';
 
@@ -32,7 +36,7 @@ const STATUS_MAP = {
 
 (async () => {
   const [sync, local] = await Promise.all([
-    chrome.storage.sync.get(["user", "pass"]).catch(() => ({})),
+    syncGet(),
     chrome.storage.local.get(["user", "pass", "enabled", "autoReload", "lastStatus", "lastStatusTime", "manualLogout", "gate", "splash"])
   ]);
   // local має пріоритет (туди вже відновлено з localStorage moodle), sync як fallback
@@ -52,7 +56,7 @@ $("save").onclick = async () => {
   await Promise.all([
     chrome.storage.local.set({ user, pass, enabled: $("enabled").checked, autoReload: $("autoReload").checked, gate: $("gate").checked, splash: $("splash").checked }),
     // sync як додатковий резерв (працює якщо є акаунт Chrome)
-    chrome.storage.sync.set({ user, pass }).catch(() => {})
+    syncSet({ user, pass })
   ]);
   // Просимо content script записати в localStorage moodle
   chrome.tabs.query({ url: "https://moodle.econom.zp.ua/*" }, tabs => {
