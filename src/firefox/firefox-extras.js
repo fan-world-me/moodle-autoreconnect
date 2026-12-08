@@ -325,7 +325,16 @@
       try { res = await chrome.runtime.sendMessage({ type: "ENSURE_SESSION", force: true }); } catch (_) {}
       if (!res) res = await fetchLogin(c.user, c.pass);
       if (!res.ok) {
-        showStatus("Сесію скинуто. Не вдалось увійти: " + (res.err || res.reason), true);
+        const REASON_TEXT = {
+          loginfailed:  "невірний логін або пароль",
+          nocreds:      "логін/пароль не задані",
+          disabled:     "розширення вимкнено",
+          manualLogout: "ви вийшли вручну",
+          network:      "мережева помилка",
+          error:        "невідома помилка",
+        };
+        const msg = res.err || REASON_TEXT[res.reason] || res.reason || "невідома помилка";
+        showStatus("Сесію скинуто. Не вдалось увійти: " + msg, true);
         return;
       }
       // захист від нескінченного перезавантаження
